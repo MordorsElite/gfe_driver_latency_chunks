@@ -436,6 +436,80 @@ void TeseoDriver::bfs(uint64_t source_vertex_id, const char* dump2file){
         save_results<int64_t, false>(external_ids, dump2file);
 }
 
+
+/*****************************************************************************
+ *                                                                           *
+ *  CustomK                                                                  *
+ *                                                                           *
+ *****************************************************************************/
+
+static
+pvector<int64_t> teseo_customK(OpenMP& openmp, int64_t source, utility::TimeoutService& timer, int alpha = 15, int beta = 18) {
+    // The implementation from GAP BS reports the parent (which indeed it should make more sense), while the one required by
+    // Graphalytics only returns the distance
+
+    pvector<int64_t> distances = InitDistances(openmp);
+    distances[source] = 0;
+
+    SlidingQueue<int64_t> queue(openmp.transaction().num_vertices());
+    queue.push_back(source);
+    queue.slide_window();
+    Bitmap curr(openmp.transaction().num_vertices());
+    curr.reset();
+    Bitmap front(openmp.transaction().num_vertices());
+    front.reset();
+    int64_t edges_to_check = openmp.transaction().num_edges();
+    int64_t scout_count = openmp.transaction().degree(source, true);
+    int64_t distance = 1; // current distance
+    while (!timer.is_timeout() && !queue.empty()) {
+
+        if (scout_count > edges_to_check / alpha) {
+            int64_t awake_count, old_awake_count;
+            QueueToBitmap(queue, front);
+            awake_count = queue.size();
+            queue.slide_window();
+            do {
+                old_awake_count = awake_count;
+                awake_count = BUStep(openmp, distances, distance, front, curr);
+                front.swap(curr);
+                distance++;
+            } while ((awake_count >= old_awake_count) || (awake_count > static_cast<int64_t>(openmp.transaction().num_vertices()) / beta));
+            BitmapToQueue(openmp, front, queue);
+            scout_count = 1;
+        } else {
+            edges_to_check -= scout_count;
+            scout_count = TDStep(openmp, distances, distance, queue);
+            queue.slide_window();
+            distance++;
+        }
+    }
+
+    return distances;
+}
+
+void TeseoDriver::customK(uint64_t source_vertex_id, const char* dump2file){
+    OpenMP openmp ( this );
+
+    utility::TimeoutService tcheck { m_timeout };
+    common::Timer timer; timer.start();
+
+    // execute the BFS algorithm
+    auto result = teseo_customK(openmp, openmp.transaction().logical_id(source_vertex_id), tcheck);
+    if(tcheck.is_timeout()){ RAISE_EXCEPTION(TimeoutError, "Timeout occurred after " << timer); }
+
+    // translate the logical IDs into the external IDs
+    const int64_t N = openmp.transaction().num_vertices();
+    vector<pair<uint64_t , int64_t>> external_ids(N);
+    #pragma omp parallel for firstprivate(openmp)
+    for (int64_t v = 0; v < N; v++) {
+        external_ids[v] = make_pair(openmp.transaction().vertex_id(v), result[v]);
+    }
+
+    // store the results in the given file
+    if(dump2file != nullptr)
+        save_results<int64_t, false>(external_ids, dump2file);
+}
+
 /*****************************************************************************
  *                                                                           *
  *  PageRank                                                                 *
