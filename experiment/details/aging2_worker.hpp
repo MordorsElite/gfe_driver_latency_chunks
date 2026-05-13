@@ -90,6 +90,10 @@ class Aging2Worker {
     template<bool with_latency>
     void graph_insert_edge(graph::WeightedEdge edge);
 
+    //Update Edge only for BVGT/Spruce
+    template<bool with_latency>
+    void graph_update_edge(graph::WeightedEdge edge);
+
     // Remove the given edge from the graph
     template<bool with_latency>
     void graph_remove_edge(graph::Edge edge, bool force = true);
@@ -140,6 +144,8 @@ public:
     uint64_t memory_footprint() const;
 
     bool is_in_library_code() const;
+
+    int worker_id() const { return m_worker_id; }
 };
 
 } // namespace

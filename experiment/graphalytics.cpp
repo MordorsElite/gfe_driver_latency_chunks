@@ -53,7 +53,6 @@ namespace gfe::experiment {
     #define COUT_DEBUG(msg)
 #endif
 
-
 /*****************************************************************************
  *                                                                           *
  *  GraphalyticsAlgorithms                                                   *
@@ -85,6 +84,11 @@ GraphalyticsAlgorithms::GraphalyticsAlgorithms(const string& path) {
             sssp.m_source_vertex = stoull( props.get_property("sssp.source-vertex"));
         } else if(algorithm_name == "wcc"){
             wcc.m_enabled = true;
+        } else if(algorithm_name == "bc"){
+            bc.m_enabled = true;
+            bc.m_max_iterations = stoull( props.get_property("bc.max-iterations"));
+        } else {
+            ERROR("Unknown algorithm: " << algorithm_name);
         }
     }
 }
@@ -109,6 +113,9 @@ ostream& operator<<(std::ostream& out, const GraphalyticsAlgorithms& props){
     if(props.wcc.m_enabled){
         out << " WCC;";
     }
+    if (props.bc.m_enabled){
+        out << " BC max_iterations: " << props.bc.m_max_iterations << ";";
+    }
     out << "]";
     return out;
 }
@@ -127,6 +134,70 @@ std::chrono::microseconds GraphalyticsSequential::execute(){
 
     Timer t_global, t_local;
     t_global.start();
+    if (!configuration().get_update_log().empty() && m_num_repetitions == 0) {
+        // If using a graph log but not using -R <num_repetitions>, graph algorithms are not executed
+        // Instead, run 1-hop neighbor queries or 2-hop neighbor queries
+        // (In InsertOnly, there are also get_neighbor and get_two_hop_neighbor executions)
+        // (I'm sorry to make this thing messy, it should be tidier :)
+        // Let me explain this a bit more detailed:
+        // * If not using graph logs, InsertOnly is executed, and neighbor queries are performed in InsertOnly instead of here;
+        // * If using graph logs, this function is invoked only when mixed_workload is true;
+        // * Therefore, if using graph logs and mixed_workload is true, but m_num_repititions is 0, no graph algorithms are executed;
+        // * And we run neighbor queries here.
+        uint64_t max_vertex_id = 0;
+        auto dataset = configuration().get_path_graph();
+        if (dataset.find("graph500-24") != std::string::npos) {
+            max_vertex_id = 16777215;
+        }
+        if (dataset.find("uniform-24") != std::string::npos) {
+            max_vertex_id = 13306413;
+        }
+        if (dataset.find("dota-league") != std::string::npos) {
+            max_vertex_id = 317727;
+        }
+        
+        // Get neighbors
+        #if RUN_GET_NEIGHBORS
+            #if defined(HAVE_GTX)
+                if (candidate_vertices.size() == 0) {
+                    candidate_vertices.resize(max_vertex_id + 1);
+                    for (uint64_t i = 0; i <= max_vertex_id; i++) {
+                        candidate_vertices[i] = i;
+                    }
+                }
+                // GTX provides its own interface
+                interface->one_hop_neighbors(candidate_vertices);
+            #else
+                #pragma omp parallel for
+                for (uint64_t i = 0; i <= max_vertex_id; i++) {
+                    interface->get_neighbors(i);
+                }
+            #endif
+        #endif
+        
+        // Get 2-hop neighbors
+        #if RUN_TWO_HOP_NEIGHBORS
+            // 2-hop query is too expensive, so we only sample 1000 vertices to query
+            if (candidate_vertices.size() == 0) {
+                candidate_vertices.resize(1000);
+                std::mt19937 rng(42);
+                std::uniform_int_distribution<uint64_t> dist(0, max_vertex_id);
+                for (int i = 0; i < 1000; i++) {
+                    candidate_vertices[i] = dist(rng);
+                }
+            }
+
+            #if defined(HAVE_GTX)
+                // GTX provides its own interface
+                interface->two_hop_neighbors(candidate_vertices);
+            #else
+                #pragma omp parallel for
+                for (uint64_t i = 0; i < 1000; i++) {
+                    interface->get_two_hop_neighbors(candidate_vertices[i]);
+                }
+            #endif
+        #endif
+    }
 
     for(uint64_t i = 0; i < m_num_repetitions; i++){
 
@@ -332,6 +403,26 @@ std::chrono::microseconds GraphalyticsSequential::execute(){
                 m_properties.wcc.m_enabled = false;
             }
         }
+        if(m_properties.bc.m_enabled){
+            LOG("Execution " << (i+1) << "/" << m_num_repetitions << ": BC, max_iterations: " << m_properties.bc.m_max_iterations);
+            string path_tmp = get_temporary_path("bc", i);
+            const char* path_result = m_validate_output_enabled ? path_tmp.c_str() : nullptr;
+            try {
+                t_local.start();
+                interface->bc(m_properties.bc.m_max_iterations, path_result);
+                t_local.stop();
+                LOG(">> BC Execution time: " << t_local);
+                m_exec_bc.push_back(t_local.microseconds());
+            } catch(library::TimeoutError& e){
+                LOG(">> BC TIMEOUT");
+                m_exec_bc.push_back(-1);
+                m_properties.bc.m_enabled = false;
+            } catch(utility::GraphalyticsValidateError& e){
+                LOG(">> Validation failed: " << e.what());
+                m_validate_results.emplace_back("bc", ValidationResult::FAILED);
+                m_properties.bc.m_enabled = false;
+            }
+        }
     }
 
     t_global.stop();
@@ -369,6 +460,11 @@ void GraphalyticsSequential::report(bool save_in_db){
         ExecStatistics stats { m_exec_wcc };
         cout << ">> WCC " << stats << "\n";
         if(save_in_db) stats.save("wcc");
+    }
+    if(!m_exec_bc.empty()){
+        ExecStatistics stats { m_exec_bc };
+        cout << ">> BC " << stats << "\n";
+        if(save_in_db) stats.save("bc");
     }
 
     if(!m_validate_results.empty()){

@@ -180,9 +180,58 @@ bool LiveGraphDriver::remove_vertex(uint64_t external_id){
     return found;
 }
 
+bool LiveGraphDriver::get_neighbors(uint64_t vertex_id) {
+    auto transaction = LiveGraph->begin_transaction();
+    if (has_vertex(vertex_id)) {
+        auto iterator = transaction.get_edges(vertex_id, /* label */ 0); // fixme: incoming edges for directed graphs
+        std::vector<std::pair<uint64_t, double>> neighbors;
+        while(iterator.valid()){
+            uint64_t dst = iterator.dst_id();
+            string_view payload = iterator.edge_data();
+            double w = *reinterpret_cast<const double*>(payload.data());
+            neighbors.emplace_back(dst, w);
+            iterator.next();
+        }
+    }
+    transaction.commit();
+    return true;
+}
+
+bool LiveGraphDriver::get_two_hop_neighbors(uint64_t vertex_id) {
+    auto transaction = LiveGraph->begin_transaction();
+    if (has_vertex(vertex_id)) {
+        auto iterator = transaction.get_edges(vertex_id, /* label */ 0); // fixme: incoming edges for directed graphs
+        std::vector<std::pair<uint64_t, double>> neighbors;
+        while(iterator.valid()){
+            uint64_t dst = iterator.dst_id();
+            string_view payload = iterator.edge_data();
+            double w = *reinterpret_cast<const double*>(payload.data());
+            neighbors.emplace_back(dst, w);
+            iterator.next();
+        }
+        for (auto e : neighbors) {
+            auto iterator2 = transaction.get_edges(e.first, 0);
+            std::vector<std::pair<uint64_t, double>> neighbors2;
+            while(iterator2.valid()){
+                uint64_t dst = iterator2.dst_id();
+                string_view payload = iterator2.edge_data();
+                double w = *reinterpret_cast<const double*>(payload.data());
+                neighbors2.emplace_back(dst, w);
+                iterator2.next();
+            }
+        }
+    }
+    transaction.commit();
+    return true;
+}
+
 bool LiveGraphDriver::has_vertex(uint64_t vertex_id) const {
     vertex_dictionary_t::const_accessor accessor;
     return VertexDictionary->find(accessor, vertex_id);
+}
+
+bool LiveGraphDriver::update_edge(gfe::graph::WeightedEdge e) {
+    return true;
 }
 
 bool LiveGraphDriver::add_edge(gfe::graph::WeightedEdge e){
@@ -634,7 +683,7 @@ unique_ptr<int64_t[]> do_bfs(lg::Transaction& transaction, uint64_t num_vertices
 
     while (!timer.is_timeout() && !queue.empty()) {
 
-        if (scout_count > edges_to_check / alpha) {
+        if (/*scout_count > edges_to_check / alpha*/0) {
             int64_t awake_count, old_awake_count;
             do_bfs_QueueToBitmap(transaction, max_vertex_id, queue, front);
             awake_count = queue.size();
@@ -1347,6 +1396,11 @@ void LiveGraphDriver::sssp(uint64_t source_vertex_id, const char* dump2file) {
     // Store the results in the given file
     if(dump2file != nullptr)
         save_results(external_ids, dump2file);
+}
+
+void LiveGraphDriver::bc(uint64_t max_iterations, const char* dump2file) {
+    // TODO
+    // Not implemented
 }
 
 } // namespace

@@ -24,6 +24,7 @@
 #include "algorithms/GAPBSAlgorithms.h"
 #include "data-structure/EdgeDoesNotExistsPrecondition.h"
 #include "data-structure/VersionedBlockedEdgeIterator.h"
+#include "data-structure/VersionedBlockedPropertyEdgeIterator.h"
 
 using namespace gapbs;
 using namespace common;
@@ -147,6 +148,44 @@ namespace gfe::library {
       throw NotImplemented();
     }
 
+    /**
+     * Get neighbor edges of a vertex from the graph
+     * @return true if the neighbor edges has been retrieved, false otherwise (e.g. this vertex does not exist)
+     */
+    bool SortledtonDriver::get_neighbors(uint64_t vertex_id) {
+        SortledtonDriver *non_const_this = const_cast<SortledtonDriver *>(this);
+        SnapshotTransaction tx = non_const_this->tm.getSnapshotTransaction(ds, false);
+        if (tx.has_vertex(vertex_id)) {
+          std::vector<std::pair<uint64_t, double>> neighbors;
+          auto u = ds->physical_id(vertex_id);
+          SORTLEDTON_ITERATE_WITH_PROPERTIES_NAMED(tx, u, v, w, end_iteration, {
+            neighbors.emplace_back(v, w);
+          });
+        }
+        non_const_this->tm.transactionCompleted(tx);
+        return true;
+    }
+
+    bool SortledtonDriver::get_two_hop_neighbors(uint64_t vertex_id) {
+        SortledtonDriver *non_const_this = const_cast<SortledtonDriver *>(this);
+        SnapshotTransaction tx = non_const_this->tm.getSnapshotTransaction(ds, false);
+        if (tx.has_vertex(vertex_id)) {
+          std::vector<std::pair<uint64_t, double>> neighbors;
+          auto u = ds->physical_id(vertex_id);
+          SORTLEDTON_ITERATE_WITH_PROPERTIES_NAMED(tx, u, v, w, end_iteration, {
+            neighbors.emplace_back(v, w);
+          });
+          for (auto e : neighbors) {
+            std::vector<std::pair<uint64_t, double>> neighbors2;
+            SORTLEDTON_ITERATE_WITH_PROPERTIES_NAMED(tx, e.first, v, w, end_iteration, {
+              neighbors2.emplace_back(v, w);
+            });
+          }
+        }
+        non_const_this->tm.transactionCompleted(tx);
+        return true;
+    }
+
 
 /**
  * Adds a given edge to the graph if both vertices exists already
@@ -184,6 +223,10 @@ namespace gfe::library {
       }
       tm.transactionCompleted(tx);
       return inserted;
+    }
+
+    bool SortledtonDriver::update_edge(gfe::graph::WeightedEdge e){
+        return true;
     }
 
     bool SortledtonDriver::add_edge_v2(gfe::graph::WeightedEdge e) {
@@ -331,9 +374,25 @@ namespace gfe::library {
 
     void SortledtonDriver::bfs(uint64_t source_vertex_id, const char *dump2file) {
       tm.register_thread(0);
+//      bool c;
+//        vector<gfe::graph::WeightedEdge> edges;
+//        int i = 0, j = 6;
+//        edges.push_back(gfe::graph::WeightedEdge{i, j, static_cast<double>(0.3)});
+//        c = SortledtonDriver::add_edge(edges[1]);
+//        if (!c) {
+//            std::cout << "insert edge " << i << "," << j << " failed" << std::endl;
+//        }
+//        else {
+//            std::cout << "insert edge " << i << "," << j << " successfully" << std::endl;
+//        }
       SnapshotTransaction tx = tm.getSnapshotTransaction(ds, false);
 
-      run_gc();
+
+//      run_gc();
+
+
+
+
 
       auto physical_src = tx.physical_id(source_vertex_id);
 
@@ -346,6 +405,27 @@ namespace gfe::library {
       cout << "Translation took " << t << endl;
       tm.transactionCompleted(tx);
 
+        //test insertion after run_gc
+//        bool a, b;
+//        a = SortledtonDriver::add_vertex(2);
+////        vector<gfe::graph::WeightedEdge> edges;
+//        i = 0; j = 2;
+//        edges.push_back(gfe::graph::WeightedEdge{i, j, static_cast<double>(0.3)});
+//        b = SortledtonDriver::add_edge(edges[1]);
+//        if (!a) {
+//            std::cout << "insert vertex failed" << std::endl;
+//        }
+//        else {
+//            std::cout << "insert vertex 2 successfully" << std::endl;
+//        }
+//        if (!b) {
+//            std::cout << "insert edge " << i << "," << j << " failed" << std::endl;
+//        }
+//        else {
+//            std::cout << "insert edge " << i << "," << j << " successfully" << std::endl;
+//        }
+//        gced=false;
+
       if (dump2file != nullptr) {
         save_bfs(external_ids, dump2file);
       }
@@ -357,7 +437,7 @@ namespace gfe::library {
       tm.register_thread(0);
       SnapshotTransaction tx = tm.getSnapshotTransaction(ds, false);
 
-      run_gc();
+//      run_gc();   //test without gc
 
       auto pr = PageRank::page_rank_bs(tx, num_iterations, damping_factor);;
       auto external_ids = translate<double>(tx, pr);
@@ -374,7 +454,7 @@ namespace gfe::library {
       tm.register_thread(0);
       SnapshotTransaction tx = tm.getSnapshotTransaction(ds, false);
 
-      run_gc();
+//      run_gc();
 
 
       auto clusters = WCC::gapbs_wcc(tx);
@@ -392,7 +472,7 @@ namespace gfe::library {
       tm.register_thread(0);
       SnapshotTransaction tx = tm.getSnapshotTransaction(ds, false);
 
-      run_gc();
+//      run_gc();
 
       auto clusters = CDLP::teseo_cdlp(tx, max_iterations);
       auto external_ids = translate<uint64_t>(tx, clusters);
@@ -409,7 +489,7 @@ namespace gfe::library {
       tm.register_thread(0);
       SnapshotTransaction tx = tm.getSnapshotTransaction(ds, false);
 
-      run_gc();
+//      run_gc();
 
       auto physical_src = tx.physical_id(source_vertex_id);
 
@@ -422,6 +502,129 @@ namespace gfe::library {
       if (dump2file != nullptr) {
         save_result<double>(external_ids, dump2file);
       }
+      tm.deregister_thread(0);
+    }
+
+/*
+GAP Benchmark Suite
+Kernel: Betweenness Centrality (BC)
+Author: Scott Beamer
+
+Will return array of approx betweenness centrality scores for each vertex
+
+This BC implementation makes use of the Brandes [1] algorithm with
+implementation optimizations from Madduri et al. [2]. It is only approximate
+because it does not compute the paths from every start vertex, but only a small
+subset of them. Additionally, the scores are normalized to the range [0,1].
+
+As an optimization to save memory, this implementation uses a Bitmap to hold
+succ (list of successors) found during the BFS phase that are used in the back-
+propagation phase.
+
+[1] Ulrik Brandes. "A faster algorithm for betweenness centrality." Journal of
+    Mathematical Sociology, 25(2):163–177, 2001.
+
+[2] Kamesh Madduri, David Ediger, Karl Jiang, David A Bader, and Daniel
+    Chavarria-Miranda. "A faster parallel algorithm and efficient multithreaded
+    implementations for evaluating betweenness centrality on massive datasets."
+    International Symposium on Parallel & Distributed Processing (IPDPS), 2009.
+*/
+    void SortledtonDriver::bc(uint64_t max_iterations, const char* dump2file) {
+      tm.register_thread(0);
+      SnapshotTransaction tx = tm.getSnapshotTransaction(ds, false);
+      auto num_vertices = tx.vertex_count();
+      pvector<float> scores(num_vertices, 0);
+      pvector<double> path_counts(num_vertices);
+      Bitmap succ(num_vertices);
+      std::vector<SlidingQueue<uint32_t>::iterator> depth_index;
+      SlidingQueue<uint32_t> queue(num_vertices);
+      uint32_t sp = 0;
+      for (uint32_t iter=0; iter < max_iterations; iter++) {
+          uint32_t source = sp++ % num_vertices;
+          path_counts.fill(0);
+          depth_index.resize(0);
+          queue.reset();
+          succ.reset();
+          
+          // PBFS
+          pvector<uint32_t> depths(num_vertices, -1);
+          std::vector<std::atomic<bool>> occurred(num_vertices);
+          depths[source] = 0;
+          path_counts[source] = 1;
+          queue.push_back(source);
+          depth_index.push_back(queue.begin());
+          queue.slide_window();
+          #pragma omp parallel
+          {
+              uint32_t depth = 0;
+              QueueBuffer<uint32_t> lqueue(queue);
+              while (!queue.empty()) {
+                  depth++;
+                  #pragma omp for schedule(dynamic, 64) nowait
+                  for (auto q_iter = queue.begin(); q_iter < queue.end(); q_iter++) {
+                      uint32_t u = *q_iter;
+                      std::vector<std::pair<uint64_t, double>> u_neighbors;
+                      SORTLEDTON_ITERATE_WITH_PROPERTIES_NAMED(tx, u, v, w, end_iteration, {
+                        u_neighbors.emplace_back(v, w);
+                      });
+                      for (auto &e : u_neighbors) {
+                        uint32_t v = e.first;
+                        if ((depths[v] == -1) &&
+                            (compare_and_swap(depths[v], static_cast<uint32_t>(-1), depth))) {
+                            bool first_time = !occurred[v].exchange(true);
+                            if (first_time) {
+                                // Yet normally this is unnecessary but I don't know the compare_and_swap sometimes works malfunctionally...
+                                lqueue.push_back(v);
+                            }
+                        }
+                        if (depths[v] == depth) {
+                            succ.set_bit_atomic(v);
+                            #pragma omp atomic
+                            path_counts[v] += path_counts[u];
+                        }
+                      }
+                  }
+                  lqueue.flush();
+                  #pragma omp barrier
+                  #pragma omp single
+                  {
+                      depth_index.push_back(queue.begin());
+                      queue.slide_window();
+                  }
+              }
+          }
+          depth_index.push_back(queue.begin());
+
+          pvector<float> deltas(num_vertices, 0);
+          for (int d=depth_index.size()-2; d >= 0; d--) {
+              #pragma omp parallel for schedule(dynamic, 64)
+              for (auto it = depth_index[d]; it < depth_index[d+1]; it++) {
+                  uint32_t u = *it;
+                  float delta_u = 0;
+                  std::vector<std::pair<uint64_t, double>> g_out_neigh;
+                  SORTLEDTON_ITERATE_WITH_PROPERTIES_NAMED(tx, u, v, w, end_iteration, {
+                    g_out_neigh.emplace_back(v, w);
+                  });
+                  for (auto &e : g_out_neigh) {
+                      uint32_t v = e.first;
+                      if (succ.get_bit(v)) {
+                          delta_u += (path_counts[u] / path_counts[v]) * (1 + deltas[v]);
+                      }
+                  }
+                  deltas[u] = delta_u;
+                  scores[u] += delta_u;
+              }
+          }
+      }
+      // normalize scores
+      float biggest_score = 0;
+      #pragma omp parallel for reduction(max : biggest_score)
+      for (uint32_t n=0; n < num_vertices; n++)
+          biggest_score = std::max(biggest_score, scores[n]);
+      #pragma omp parallel for
+      for (uint32_t n=0; n < num_vertices; n++)
+          scores[n] = scores[n] / biggest_score;
+      tm.transactionCompleted(tx);
       tm.deregister_thread(0);
     }
 
@@ -654,12 +857,16 @@ namespace gfe::library {
       tm.register_thread(0);
       SnapshotTransaction tx = tm.getSnapshotTransaction(ds, false);
 
-      run_gc();
+//      run_gc();
 
 
-      auto lcc_values = GFELCC::execute(tx);
+//      auto lcc_values = GFELCC::execute(tx);
+        auto lcc_values = LCC::lcc_merge_sort(tx);
+//      for (int i = 0; i < 10; i++) {
+//          std::cout << lcc_values[i] << std::endl;
+//      }
 
-//      auto lcc_values = LCC::lcc_merge_sort(tx);
+
       auto external_ids = translate<double>(tx, lcc_values);
 
       tm.transactionCompleted(tx);

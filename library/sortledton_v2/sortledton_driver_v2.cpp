@@ -128,6 +128,15 @@ namespace gfe::library {
       throw sortledton::NotImplemented {};
     }
 
+    /**
+     * Get neighbor edges of a vertex from the graph
+     * @return true if the neighbor edges has been retrieved, false otherwise (e.g. this vertex does not exist)
+     */
+    bool SortledtonDriverV2::get_neighbors(uint64_t vertex_id) {
+        // Not implemented
+        return true;
+    }
+
 
 /**
  * Adds a given edge to the graph if both vertices exists already
@@ -170,6 +179,10 @@ namespace gfe::library {
 //      }
 //      tm.transactionCompleted(tx);
 //      return inserted;
+    }
+
+    bool  SortledtonDriverV2::update_edge(gfe::graph::WeightedEdge e) {
+        return true;
     }
 
     bool SortledtonDriverV2::add_edge_v2(gfe::graph::WeightedEdge e) {

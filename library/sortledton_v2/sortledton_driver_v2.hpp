@@ -131,6 +131,12 @@ using namespace std;
          */
         virtual bool remove_vertex(uint64_t vertex_id);
 
+        /**
+         * Get neighbor edges of a vertex from the graph
+         * @return true if the neighbor edges has been retrieved, false otherwise (e.g. this vertex does not exist)
+         */
+        virtual bool get_neighbors(uint64_t vertex_id);
+
         // TODO where is this used because TESEO has a different implemenation of this, see TESEO docs.
         /**
         * Add the given edge in the graph
@@ -144,6 +150,8 @@ using namespace std;
         * @return true if the edge has been inserted, false otherwise (e.g. this edge already exists)
         */
         virtual bool add_edge_v2(gfe::graph::WeightedEdge e);
+
+        virtual bool  update_edge(gfe::graph::WeightedEdge e);
 
         /**
          * Remove the given edge from the graph. There is no way to check whether the operation actually succeeded

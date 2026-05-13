@@ -361,6 +361,59 @@ bool GraphOne::remove_vertex(uint64_t vertex_id){
     return false;
 }
 
+bool GraphOne::get_neighbors(uint64_t vertex_id) {
+    if (has_vertex(vertex_id)) {
+        auto labels = g->get_typekv();
+        string str_source = to_string(vertex_id);
+        sid_t v0 = labels->get_sid(str_source.c_str());
+        lite_edge_t* neighbours = nullptr;
+        uint64_t neighbours_sz = 0;
+        auto g_graph = get_graphone_graph();
+        uint64_t degree_out = g_graph->get_degree_out(v0);
+        if(degree_out > neighbours_sz){
+            neighbours_sz = degree_out;
+            neighbours = (lite_edge_t*) realloc(neighbours, sizeof(neighbours[0]) * degree_out);
+            if(neighbours == nullptr) throw std::bad_alloc{};
+        }
+        g_graph->get_nebrs_out(v0, neighbours);
+        free(neighbours); neighbours = nullptr; neighbours_sz = 0;
+    }
+    return true;
+}
+
+bool GraphOne::get_two_hop_neighbors(uint64_t vertex_id) {
+    if (has_vertex(vertex_id)) {
+        auto labels = g->get_typekv();
+        string str_source = to_string(vertex_id);
+        sid_t v0 = labels->get_sid(str_source.c_str());
+        lite_edge_t* neighbours = nullptr;
+        uint64_t neighbours_sz = 0;
+        auto g_graph = get_graphone_graph();
+        uint64_t degree_out = g_graph->get_degree_out(v0);
+        if(degree_out > neighbours_sz){
+            neighbours_sz = degree_out;
+            neighbours = (lite_edge_t*) realloc(neighbours, sizeof(neighbours[0]) * degree_out);
+            if(neighbours == nullptr) throw std::bad_alloc{};
+        }
+        g_graph->get_nebrs_out(v0, neighbours);
+        for (int i = 0; i < neighbours_sz; i++) {
+            auto v = get_sid(neighbours[i]);
+            lite_edge_t* neighbours2 = nullptr;
+            uint64_t neighbours_sz2 = 0;
+            uint64_t degree_out2 = g_graph->get_degree_out(v);
+            if (degree_out2 > neighbours_sz2) {
+                neighbours_sz2 = degree_out2;
+                neighbours2 = (lite_edge_t*) realloc(neighbours2, sizeof(neighbours2[0]) * degree_out2);
+                if(neighbours2 == nullptr) throw std::bad_alloc{};
+            }
+            g_graph->get_nebrs_out(v, neighbours2);
+            free(neighbours2); neighbours2 = nullptr; neighbours_sz2 = 0;
+        }
+        free(neighbours); neighbours = nullptr; neighbours_sz = 0;
+    }
+    return true;
+}
+
 bool GraphOne::add_edge(gfe::graph::WeightedEdge e){
     COUT_DEBUG("Edge: " << e);
 
@@ -406,6 +459,11 @@ bool GraphOne::add_edge(gfe::graph::WeightedEdge e){
         }
     }
 }
+
+bool GraphOne::update_edge(gfe::graph::WeightedEdge e) {
+    return true;
+};
+
 
 bool GraphOne::add_edge_v2(gfe::graph::WeightedEdge e){
     COUT_DEBUG("Edge: " << e);
@@ -879,7 +937,7 @@ unique_ptr<int64_t[]> graphone_gapbs_bfs(uint64_t v_count, uint64_t num_out_edge
     int64_t distance = 1; // current distance
     while (!timer.is_timeout() && !queue.empty()) {
 
-        if (scout_count > edges_to_check / alpha) {
+        if (/*scout_count > edges_to_check / alpha*/0) {
             int64_t awake_count, old_awake_count;
             graphone_gapbs_bfs_QueueToBitmap(queue, front);
             awake_count = queue.size();
@@ -2115,6 +2173,11 @@ void GraphOne::sssp(uint64_t source_vertex_id, const char* dump2file) { // GAPBS
         if(dump2file != nullptr) // store the results in the given file
             save_results(distances.data(), N, dump2file);
     }
+}
+
+void GraphOne::bc(uint64_t max_iterations, const char* dump2file) {
+    // TODO
+    // Not implemented
 }
 
 } // namespace

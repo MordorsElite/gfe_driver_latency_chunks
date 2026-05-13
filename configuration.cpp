@@ -128,6 +128,8 @@ void Configuration::initialise(int argc, char* argv[]){
         ("b, block_size", "The block size for Sortledton to use.", value<int>()->default_value("1024"))
         ("m, mixed_workload", "If set run updates and analytics concurrently.", value<bool>()->default_value("false"))
         ("is_timestamped", "If the graph log is sorted by external timestamps and should not be shuffled.", value<bool>()->default_value("false"))
+        ("insert_vertex_only", "If set, only insert vertices from the log file.", value<bool>()->default_value("false"))
+        ("delete_all", "If set, delete all edges from the log file.", value<bool>()->default_value("false"))
     ;
 
     try {
@@ -315,6 +317,14 @@ void Configuration::initialise(int argc, char* argv[]){
           set_is_timestamped( result["is_timestamped"].as<bool>() );
         }
 
+        if(result["insert_vertex_only"].count() > 0 ){
+          set_insert_vertex_only( result["insert_vertex_only"].as<bool>() );
+        }
+
+        if(result["delete_all"].count() > 0 ){
+          set_delete_all( result["delete_all"].as<bool>() );
+        }
+
     } catch ( argument_incorrect_type& e){
         ERROR(e.what());
     }
@@ -434,8 +444,24 @@ void Configuration::set_is_timestamped(bool timestamped) {
   m_is_timestamped_graph = timestamped;
 }
 
+void Configuration::set_insert_vertex_only(bool insert_vertex_only) {
+  m_insert_vertex_only = insert_vertex_only;
+}
+
+void Configuration::set_delete_all(bool delete_all) {
+  m_delete_all = delete_all;
+}
+
 bool Configuration::is_timestamped_graph() const {
   return m_is_timestamped_graph;
+}
+
+bool Configuration::is_insert_vertex_only() const {
+  return m_insert_vertex_only;
+}
+
+bool Configuration::is_delete_all() const {
+  return m_delete_all;
 }
 
 uint64_t Configuration::get_num_recordings_per_ops() const {
@@ -493,6 +519,7 @@ void Configuration::blacklist(gfe::experiment::GraphalyticsAlgorithms& algorithm
     do_blacklist(algorithms.pagerank.m_enabled, "pagerank");
     do_blacklist(algorithms.sssp.m_enabled, "sssp");
     do_blacklist(algorithms.wcc.m_enabled, "wcc");
+    do_blacklist(algorithms.bc.m_enabled, "bc");
 }
 
 size_t Configuration::block_size() {

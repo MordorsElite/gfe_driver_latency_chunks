@@ -79,6 +79,10 @@ Aging2Master::Aging2Master(const Aging2Experiment& parameters) :
     m_reported_times = new uint64_t[static_cast<uint64_t>( m_parameters.m_num_reports_per_operations * ::ceil( static_cast<double>(num_operations_total())/num_edges_final_graph()) + 1 )]();
 
     m_parameters.m_library->on_main_init(m_parameters.m_num_threads + /* this + builder service */ 2 + /* plus potentially an analytics runner (mixed epxeriment) */ 1);
+    #if defined(HAVE_RG)
+        int nth = std::max(m_parameters.m_num_threads + configuration().num_threads(THREADS_READ) + /* this + builder service */ 2 + /* plus potentially an analytics runner (mixed epxeriment) */ 1, (uint64_t)64);
+        m_parameters.m_library->on_main_init(nth);
+    #endif
 
     init_workers();
     m_parameters.m_library->on_thread_init(m_parameters.m_num_threads + 1);
@@ -100,6 +104,7 @@ void Aging2Master::init_workers() {
     LOG("[Aging2] Initialising " << parameters().m_num_threads << " worker threads ... ");
 
     m_workers.reserve(parameters().m_num_threads);
+//    std::cout << "m_num_threads: " << parameters().m_num_threads << std::endl;
     for(uint64_t worker_id = 1; worker_id < parameters().m_num_threads; worker_id++){
         m_workers.push_back ( new Aging2Worker(*this, worker_id) );
     }
@@ -126,9 +131,12 @@ void Aging2Master::load_edges(){
     reader::graphlog::set_marker(properties, handle, reader::graphlog::Section::EDGES);
 
     reader::graphlog::EdgeLoader loader(handle);
+    int i = 1;
+//    std::cout << "iteration " << i++ << std::endl;
     uint64_t num_edges = loader.load(array1, array_sz / 3);
     while( num_edges > 0 ){
         // partition the batch among the workers
+//        std::cout << "iteration " << i++ << std::endl;
         for(auto w: m_workers) w->load_edges(array1, num_edges);
         if(m_results.m_random_vertex_id == 0) { set_random_vertex_id(array1, num_edges); }
 
@@ -141,6 +149,48 @@ void Aging2Master::load_edges(){
         swap(array1,array2);
     }
     handle.close();
+
+    if (configuration().is_delete_all()) {
+        LOG("[Aging2] Add sequence to delete all inserted edges ...");
+        fstream handle(m_parameters.m_path_log, ios_base::in | ios_base::binary);
+        auto properties = reader::graphlog::parse_properties(handle);
+        uint64_t array_sz = stoull(properties["internal.edges.block_size"]);
+        unique_ptr<uint64_t[]> ptr_array1 { new uint64_t[array_sz] };
+        unique_ptr<uint64_t[]> ptr_array2 { new uint64_t[array_sz] };
+        uint64_t* array1 = ptr_array1.get();
+        uint64_t* array2 = ptr_array2.get();
+        reader::graphlog::set_marker(properties, handle, reader::graphlog::Section::EDGES);
+
+        reader::graphlog::EdgeLoader loader(handle);
+        uint64_t num_edges = loader.load(array1, array_sz / 3);
+
+        while( num_edges > 0 ){
+            // Replace all weights with negative weights to indicate deletions
+            uint64_t* __restrict sources = array1;
+            uint64_t* __restrict destinations = sources + num_edges;
+            double* __restrict weights = reinterpret_cast<double*>(destinations + num_edges);
+            for (uint64_t idx = 0; idx < num_edges; idx++) {
+                weights[idx] = -1;
+            }
+            for(auto w: m_workers) w->load_edges(array1, num_edges);
+            if(m_results.m_random_vertex_id == 0) { set_random_vertex_id(array1, num_edges); }
+
+            // load the next batch in the meanwhile
+            num_edges = loader.load(array2, array_sz /3);
+
+            // wait for the workers to complete
+            for(auto w: m_workers) w->wait();
+
+            swap(array1,array2);
+        }
+        handle.close();
+        // for (auto w: m_workers) {
+        //     std::cout << "Worker #" << w->worker_id() << " has " << w->num_insertions() << " insertions and " << w->num_deletions() << " deletions." << std::endl;
+        // }
+
+        m_results.m_num_operations_total *= 2;
+        m_results.m_num_edges_load = 0;
+    }
 
     timer.stop();
     LOG("[Aging2] Graphlog loaded in " << timer);
@@ -176,7 +226,20 @@ void Aging2Master::prepare_latencies(){
 }
 
 void Aging2Master::do_run_experiment(){
+    if (configuration().is_delete_all()) {
+        LOG("[Aging2] Memory before: " << common::get_memory_footprint() << " MB. Release memory: " << (parameters().m_release_driver_memory ? "yes" : "no"));
+        #if defined(HAVE_RG)
+            // Reason: if strictly setting len(snapshot) == len(log), RG may not do log compaction during deletions,
+            // since the log segment will never be full. Setting expand rate to 1.5 is more practical for this extremely delete-heavy workload.
+            parameters().m_library->set_expand_rate(1.5);
+        #endif
+    }
     LOG("[Aging2] Experiment started ...");
+    if (configuration().is_mixed_workload()) {
+        #if defined(HAVE_RG)
+            parameters().m_library->set_mixed_workloads(true);
+        #endif
+    }
     m_last_progress_reported = 0;
     m_last_time_reported = 0; m_time_start = chrono::steady_clock::now();
 
@@ -190,7 +253,10 @@ void Aging2Master::do_run_experiment(){
     m_experiment_running = true;
     wait_and_record();
     build_service.stop();
-    m_parameters.m_library->build(); // flush last changes
+    if (configuration().is_delete_all()) {
+        LOG("[Aging2] Memory after: " << common::get_memory_footprint() << " MB.");
+    }
+    // m_parameters.m_library->build(); // flush last changes
     m_parameters.m_library->updates_stop();
     timer.stop();
     LOG("[Aging2] Experiment completed!");
@@ -230,7 +296,7 @@ Aging2Result Aging2Master::execute(){
     load_edges();
     if(parameters().m_measure_latency) prepare_latencies();
     do_run_experiment();
-    remove_vertices();
+    // remove_vertices();
 
     store_results();
     log_num_vtx_edges();
@@ -307,7 +373,7 @@ void Aging2Master::wait_and_record() {
     } while(!done && !m_stop_experiment);
 
     if(m_stop_experiment){ // wait the workers to terminate
-        for(std::size_t i = 0; i < m_workers.size(); i++) {
+        for(auto i = 0; i < m_workers.size(); i++) {
           auto& w = m_workers[i];
           auto until = chrono::steady_clock::now() + 5 * 60s;
           auto idle = w->wait(until);

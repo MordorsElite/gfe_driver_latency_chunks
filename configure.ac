@@ -133,6 +133,12 @@ AX_LIB_SQLITE3()
 LIBS="${SQLITE3_LDFLAGS} ${LIBS}"
 
 #############################################################################
+#jemalloc for memory consumption (more precise)
+if( test x"${enable_mem_analysis}" = x"yes" ); then
+    LIBS="${LIBS} -ljemalloc"
+fi
+
+#############################################################################
 # Debug flags (-g)
 MY_ARG_ENABLE([debug], 
     [Whether to enable the debug flags], 
@@ -360,102 +366,6 @@ if( test x"${with_stinger}" != x"no" ); then
 fi
 
 #############################################################################
-# Support for the LLAMA framework
-# Usage:
-# default (auto) => it attempts to support llama, but it does not abort in case it cannot 
-# --without-llama => disable support for llama
-# --with-llama => attempt to support llama and aborts in case of error
-# --with-llama=/path/to/llama_repo => add the given path into the list of include paths for the $CC, it fails in case it cannot enable llama 
-#
-AC_ARG_WITH([llama], [AS_HELP_STRING([--with-llama@<:@=ARG@:>@], [
-    Add support for the LLAMA library. The argument needs to be the path where the llama library is located. @<:@Default: auto@:>@
-    ])], [])    
-m4_divert_push([DEFAULTS])
-    AS_VAR_SET([with_llama], ["auto"])
-m4_divert_pop([DEFAULTS])
-
-
-if ( test -z "${with_llama}" ); then with_llama="no"; dnl transform the empty string '' into 'no'
-elif ( test x"${with_llama}" != x"yes" && test x"${with_llama}" != x"auto" ); then dnl --with-llama=/path/to/llama_repo/llama/include
-    with_llama=${with_llama%/} # remove the trailing slash if present
-    llama_includedir="";
-
-    AC_CHECK_FILE([${with_llama}/llama.h], [llama_includedir="${with_llama}"])
-    
-
-    if( test x"${llama_includedir}" == x"" ); then
-        AC_CHECK_FILE([${with_llama}/include/llama.h], [llama_includedir="${with_llama}/include"])
-    fi
-    if( test x"${llama_includedir}" == x"" ); then
-        AC_CHECK_FILE([${with_llama}/llama/include/llama.h], [llama_includedir="${with_llama}/llama/include"])
-    fi
-
-    if( test x"${llama_includedir}" == x"" ); then
-        AC_MSG_FAILURE([Cannot find the header llama.h inside ${with_llama}])
-    fi
-    
-    AS_VAR_APPEND([CPPFLAGS], [" -I${llama_includedir}"])
-fi
-    
-dnl check whether we can compile & link a program that makes usage of omp.h
-if ( test "${have_openmp}" == "no" ); then
-    if ( test x"${with_llama}" == x"auto" ); then
-        AC_MSG_NOTICE([llama support disabled: the OpenMP header omp.h is missing.])
-        with_llama="no";
-    else
-        AC_MSG_FAILURE([llama: missing prerequisite header omp.h (OpenMP runtime library)])
-    fi
-fi
-
-dnl check whether we have Intel TBB
-if ( test x"${with_llama}" != x"no" &&  test x"${with_llama}" != x"auto" ); then
-	AC_MSG_NOTICE([llama: checking whether Intel TBB is present in the machine...])
-	MY_INTEL_TBB() dnl it raises an error if not satisfied
-	AS_VAR_APPEND([CPPFLAGS], [" -DLLAMA_HASHMAP_WITH_TBB"])
-fi
-
-dnl check whether we can compile & link a simple program invoking functions from the llama library
-if ( test x"${with_llama}" != x"no" ); then
-    AC_MSG_CHECKING([whether we can compile and link against the llama library])
-    AC_LINK_IFELSE([
-        AC_LANG_PROGRAM([[
-            #define LL_MEMORY_ONLY 
-            #define LL_DELETIONS
-            #define register /* disable the usage of register */
-            @%:@include "llama.h"
-            
-            ll_memory_pool __w_pool; /* required global */
-        ]], [[
-            ll_database llama{"/tmp/llama"};
-        ]])
-    ], [
-        AC_MSG_RESULT([yes])
-    ], [
-        AC_MSG_RESULT([no])
-        if ( test x"${with_llama}" = x"auto" ); then
-            AC_MSG_NOTICE([llama support disabled])
-            with_llama="no";
-        else
-            AC_MSG_FAILURE([unable to compile and link an executable with llama])
-        fi
-    ])
-fi
-
-dnl check whether we have Intel TBB (auto)
-if (test x"${with_llama}" == x"auto" ); then
-    AC_MSG_NOTICE([llama: checking whether Intel TBB is present in the machine...])
-    MY_INTEL_TBB() dnl it raises an error if not satisfied
-    AS_VAR_APPEND([CPPFLAGS], [" -DLLAMA_HASHMAP_WITH_TBB"])
-fi
-
-dnl add the definition HAVE_LLAMA into the list of preprocessor variables $CPPFLAGS
-if( test x"${with_llama}" != x"no" ); then
-    AC_MSG_NOTICE([llama support enabled])
-    AS_VAR_APPEND([CPPFLAGS], [" -DHAVE_LLAMA"])
-    AS_VAR_APPEND([CPPFLAGS], [" -DLLAMA_FAIR_SHARED_MUTEX"])
-fi
-
-#############################################################################
 # Support for the GraphOne framework
 # Usage:
 # --with-graphone=/path/to/graphone/build
@@ -553,7 +463,10 @@ if ( test x"${with_livegraph}" != x"" && test x"${with_livegraph}" != "no" ); th
         [ AC_MSG_ERROR(["the path does not exist: ${path_livegraph_library}"]) ]
     )
     
-    AC_SEARCH_LIBS([_ZN2lg5Graph17begin_transactionEv], [livegraph], [], [ AC_MSG_ERROR([cannot link the library livegraph]) ])
+#    AC_SEARCH_LIBS([_ZN2lg5Graph17begin_transactionEv], [livegraph], [], [ AC_MSG_ERROR([cannot link the library livegraph]) ])
+
+    path_livegraph_library="${path_bvgt}/liblivegraph.so"
+    AS_VAR_SET([LIBS], ["-L${path_livegraph_library} -llivegraph ${LIBS}"])
     
     AC_MSG_NOTICE([LiveGraph support enabled])
     AS_VAR_APPEND([CPPFLAGS], [" -DHAVE_LIVEGRAPH"])
@@ -601,6 +514,7 @@ if ( test x"${with_sortledton}" != x"" && test x"${with_sortledton}" != "no" ); 
     ], [], [
         AC_MSG_FAILURE([unable to compile and link an executable with Sortledton])
     ])
+
 
     AC_MSG_NOTICE([Sortledton support enabled])
     AS_VAR_APPEND([CPPFLAGS], [" -DHAVE_SORTLEDTON"])
@@ -656,50 +570,115 @@ if ( test x"${with_sortledtonv2}" != x"" && test x"${with_sortledtonv2}" != "no"
 fi
 
 #############################################################################
-# Support for the Microbenchmarks
+# Support for the BVGT
 # Usage:
-# --with-microbenchmarks=/path/to/microbenchmarks/build
+# --with-bvgt=/path/to/bvgt/build
 #
 
-AC_ARG_WITH([microbenchmarks], [AS_HELP_STRING([--with-microbenchmarksn@<:@=ARG@:>@], [
-    Enable the support to Microbenchmarks. The argument needs to be the path where the library has been built.
+AC_ARG_WITH([bvgt], [AS_HELP_STRING([--with-bvgt@<:@=ARG@:>@], [
+    Enable the support to bvgt. The argument needs to be the path where the library has been built.
 ])], [])
 
-if ( test x"${with_microbenchmarks}" != x"" && test x"${with_microbenchmarks}" != "no" ); then
-    if( test x"${with_microbenchmarks}" == x"yes" ); then
-        AC_MSG_ERROR(["the full path to the Microbenchmarks build needs to be specified, e.g. --with-microbenchmarks=/path/to/microbenchmarks/build"]);
+if ( test x"${with_bvgt}" != x"" && test x"${with_bvgt}" != "no" ); then
+    if( test x"${with_bvgt}" == x"yes" ); then
+        AC_MSG_ERROR(["the full path to the BVGT build needs to be specified, e.g. --with-bvgt=/path/to/bvgt/build"]);
+    fi
+
+    if ( test "${have_openmp}" == "no" ); then
+            AC_MSG_FAILURE([BVGT: missing prerequisite header omp.h (OpenMP runtime library)])
+        fi
+
+    MY_INTEL_TBB()
+
+    path_bvgt=$(realpath "${with_bvgt}")
+    path_bvgt_library="${path_bvgt}/libBVGT.a"
+    AC_CHECK_FILE([${path_bvgt_library}], [  ],  [ AC_MSG_ERROR([file not found: ${path_bvgt_library}]) ])
+
+
+    AS_VAR_SET([LIBS], ["-L${path_bvgt} -lBVGT ${LIBS} -ljunction"])
+
+    AC_MSG_NOTICE([BVGT support enabled])
+    AS_VAR_APPEND([CPPFLAGS], [" -DHAVE_BVGT"])
+fi
+
+#############################################################################
+# Support for the RadixGraph
+# Usage:
+# --with-radixgraph=/path/to/libRG.a
+#
+
+AC_ARG_WITH([radixgraph], [AS_HELP_STRING([--with-radixgraph@<:@=ARG@:>@], [
+    Enable the support to RadixGraph. The argument needs to be the path where the library has been built.
+])], [])
+
+if ( test x"${with_radixgraph}" != x"" && test x"${with_radixgraph}" != "no" ); then
+    if( test x"${with_radixgraph}" == x"yes" ); then
+        AC_MSG_ERROR(["the full path to the RadixGraph build needs to be specified, e.g. --with-radixgraph=/path/to/libRG.a"]);
+    fi
+
+    if ( test "${have_openmp}" == "no" ); then
+            AC_MSG_FAILURE([RadixGraph: missing prerequisite header omp.h (OpenMP runtime library)])
+        fi
+
+    MY_INTEL_TBB()
+
+    path_radixgraph=$(realpath "${with_radixgraph}")
+    path_radixgraph_library="${path_radixgraph}/libRG.a"
+    AC_CHECK_FILE([${path_radixgraph_library}], [  ],  [ AC_MSG_ERROR([file not found: ${path_radixgraph_library}]) ])
+
+    AS_VAR_SET([LIBS], ["-L${path_radixgraph} -lRG ${LIBS}"])
+
+    AC_MSG_NOTICE([radixgraph support enabled])
+    AS_VAR_APPEND([CPPFLAGS], [" -DHAVE_RG"])
+fi
+
+#############################################################################
+# Support for the GTX
+# Usage:
+# --with-gtx=/path/to/GTX/build
+#
+
+AC_ARG_WITH([GTX], [AS_HELP_STRING([--with-gtx@<:@=ARG@:>@], [
+    Enable the support to GTX. The argument needs to be the path where the library has been built.
+])], [])
+
+if ( test x"${with_gtx}" != x"" && test x"${with_gtx}" != "no" ); then
+    if( test x"${with_gtx}" == x"yes" ); then
+        AC_MSG_ERROR(["the full path to the GTX build needs to be specified, e.g. --with-gtx=/path/to/gtx/build"]);
     fi
 
     MY_INTEL_TBB()
 
-    path_microbenchmarks=$(realpath "${with_microbenchmarks}")
-    path_microbenchmarks_library="${path_microbenchmarks}/libadjacency_lists_microexperiments.a"
-    AC_CHECK_FILE([${path_microbenchmarks_library}], [  ],  [ AC_MSG_ERROR([file not found: ${path_microbenchmarks_library}]) ])
+    path_gtx=$(realpath "${with_gtx}")
+    #path_gtx_library="${path_gtx}/libgtx.so"
+    path_gtx_library="${path_gtx}/libgtx.so"
+    AC_CHECK_FILE([${path_gtx_library}], [  ],  [ AC_MSG_ERROR([file not found: ${path_gtx_library}]) ])
 
-    path_microbenchmarks_makefile="${path_microbenchmarks}/Makefile"
-    AC_CHECK_FILE([${path_microbenchmarks_makefile}], [  ],  [ AC_MSG_ERROR(["file not found: ${path_microbenchmarks_makefile}"]) ])
+    path_gtx_makefile="${path_gtx}/Makefile"
+    AC_CHECK_FILE([${path_gtx_makefile}], [  ],  [ AC_MSG_ERROR(["file not found: ${path_gtx_makefile}"]) ])
 
-    path_microbenchmarks_includedir=$(realpath "${path_microbenchmarks}/../")
-    AC_MSG_NOTICE([microbenchmarks include path: ${path_microbenchmarks_includedir}])
+    path_gtx_includedir=$(realpath "${path_gtx}/../")
+    AC_MSG_NOTICE([GTX include path: ${path_gtx_includedir}])
 
-    AS_VAR_APPEND([CPPFLAGS], [" -I${path_microbenchmarks_includedir} -I${path_microbenchmarks}/include"])
-    AS_VAR_APPEND([CPPFLAGS], [" -I${path_microbenchmarks_includedir}/indices -I${path_microbenchmarks_includedir}/adjacency_lists"])
-    # TODO clean up include structure in microbenchmarks
-    AS_VAR_SET([LIBS], ["-L${path_microbenchmarks} -ladjacency_lists_microexperiments ${LIBS}"])
+    AS_VAR_APPEND([CPPFLAGS], [" -I${path_gtx_includedir} -I${path_gtx}/include"])
+    AS_VAR_APPEND([CPPFLAGS], [" -I${path_gtx_includedir}/bind -I${path_gtx_includedir}/core -I${path_gtx}/include"])
+    # TODO clean up include structure in gtx
+    #AS_VAR_SET([LIBS], ["-L${path_gtx} -lgtx ${LIBS}"])
+    AS_VAR_SET([LIBS], ["-L${path_gtx} -lgtx ${LIBS}"])
 
-    # Try to compile a program with microbenchmarks
+    # Try to compile a program with GTX
     AC_LINK_IFELSE([
         AC_LANG_PROGRAM([[
-            @%:@include <factory.h>
+            @%:@include "GTX.hpp"
         ]], [[
-            microbenchmarks::generate_data_structure("sorted_vector");
+            gt::Graph g;
         ]])
     ], [], [
-        AC_MSG_FAILURE([unable to compile and link an executable with Microbenchmarks])
+        AC_MSG_FAILURE([unable to compile and link an executable with GTX])
     ])
 
-    AC_MSG_NOTICE([microbenchmarks support enabled])
-    AS_VAR_APPEND([CPPFLAGS], [" -DHAVE_MICROBENCHMARKS"])
+    AC_MSG_NOTICE([GTX support enabled])
+    AS_VAR_APPEND([CPPFLAGS], [" -DHAVE_GTX"])
 fi
 
 #############################################################################
@@ -738,5 +717,5 @@ Enable assertions...: ${enable_assert}
 Enable debug........: ${enable_debug}
 Enable optimize.....: ${enable_optimize}
 
-Now type 'make -j'
+Now type 'make clean && make -j'
 --------------------------------------------------"

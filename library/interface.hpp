@@ -190,6 +190,10 @@ private:
     void batch_try_again(Action action, Edge edge);
 
 public:
+    virtual void set_mixed_workloads(bool is_mixed_workloads){}
+    virtual void set_worker_thread_num(uint64_t new_num){}
+    virtual void set_max_vertex_id(uint64_t max_vertex_id){}
+    virtual void set_expand_rate(double rate){}
     /**
      * Add the given vertex to the graph
      * @return true if the vertex has been inserted, false otherwise (that is, the vertex already exists)
@@ -219,10 +223,29 @@ public:
     virtual bool add_edge_v2(gfe::graph::WeightedEdge e) = 0;
 
     /**
+     * Update Edge, only for bvgt/Spruce
+     * @param e
+     * @return
+     */
+    virtual bool update_edge(gfe::graph::WeightedEdge e) = 0;
+
+    /**
      * Remove the given edge from the graph
      * @return true if the given edge has been removed, false otherwise (e.g. this edge does not exist)
      */
     virtual bool remove_edge(gfe::graph::Edge e) = 0;
+
+    /**
+     * Get neighbor edges of a vertex from the graph
+     * @return true if the neighbor edges has been retrieved, false otherwise (e.g. this vertex does not exist)
+     */
+    virtual bool get_neighbors(uint64_t vertex_id){}
+
+    /**
+     * Get 2-hop neighbors of a vertex from the graph
+     * @return true if the 2-hop neighbors has been retrieved, false otherwise (e.g. this vertex does not exist)
+     */
+    virtual bool get_two_hop_neighbors(uint64_t vertex_id){}
 
     /**
      * Load the whole graph representation from the given path
@@ -265,6 +288,21 @@ public:
  */
 class GraphalyticsInterface : public virtual Interface {
 public:
+    virtual void set_mixed_workloads(bool is_mixed_workloads){}
+    virtual void set_worker_thread_num(uint64_t new_num){}
+    virtual void finish_loading(){}
+    /**
+     * Get neighbor edges of a vertex from the graph
+     * @return true if the neighbor edges has been retrieved, false otherwise (e.g. this vertex does not exist)
+     */
+    virtual bool get_neighbors(uint64_t vertex_id){}
+
+    /**
+     * Get 2-hop neighbors of a vertex from the graph
+     * @return true if the 2-hop neighbors has been retrieved, false otherwise (e.g. this vertex does not exist)
+     */
+    virtual bool get_two_hop_neighbors(uint64_t vertex_id){}
+
     /**
      * Perform a BFS from source_vertex_id to all the other vertices in the graph.
      * @param source_vertex_id the vertex where to start the search
@@ -307,6 +345,17 @@ public:
      * @param dump2file if not null, dump the result in the given path, following the format expected by the benchmark specification
      */
     virtual void sssp(uint64_t source_vertex_id, const char* dump2file = nullptr) = 0;
+
+    /**
+     * Betweenness Centrality. Compute the betweenness centrality score for each vertex in the graph, using at most max_iterations iterations.
+     * @param max_iterations max number of iterations to perform
+     * @param dump2file if not null, dump the result in the given path, following the format expected by the benchmark specification
+     */
+    virtual void bc(uint64_t max_iterations, const char* dump2file = nullptr) = 0;
+
+    // GTX interface for concurrent reads
+    virtual void one_hop_neighbors(std::vector<uint64_t>&vertices){}
+    virtual void two_hop_neighbors(std::vector<uint64_t>&vertices){}
 };
 
 } // namespace

@@ -49,8 +49,11 @@ public:
     virtual void dump_ostream(std::ostream& out) const; // prints `DuMMy'
     virtual bool add_vertex(uint64_t vertex_id); // returns true
     virtual bool remove_vertex(uint64_t vertex_id); // returns true
+    virtual bool get_neighbors(uint64_t vertex_id); // returns true
+    virtual bool get_two_hop_neighbors(uint64_t vertex_id); // returns true
     virtual bool add_edge(graph::WeightedEdge e); // returns true
     virtual bool add_edge_v2(gfe::graph::WeightedEdge e); // returns true
+    virtual bool update_edge(gfe::graph::WeightedEdge e);
     virtual bool remove_edge(graph::Edge e); // returns true
     virtual void set_timeout(uint64_t seconds); // nop
 }; // class

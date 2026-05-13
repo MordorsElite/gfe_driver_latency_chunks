@@ -205,6 +205,15 @@ bool AdjacencyList::add_vertex0(uint64_t vertex_id){
     return pair.second;
 }
 
+/**
+     * Update Edge, only for bvgt/Spruce
+     * @param e
+     * @return
+     */
+    bool AdjacencyList::update_edge(gfe::graph::WeightedEdge e) {
+        return true;
+    }
+
 bool AdjacencyList::remove_vertex(uint64_t vertex_id){
     if(is_thread_safe()){
         scoped_lock<mutex_t> lock(m_mutex);
@@ -212,6 +221,44 @@ bool AdjacencyList::remove_vertex(uint64_t vertex_id){
     } else {
         return delete_vertex0(vertex_id);
     }
+}
+
+bool AdjacencyList::get_neighbors(uint64_t vertex_id) {
+    auto v_src = m_adjacency_list.find(vertex_id);
+    if(v_src == m_adjacency_list.end()) {
+        // Vertex not exist
+    }
+    else {
+        auto& list_out = v_src->second.first;
+        std::vector<std::pair<uint64_t, double>> neighbors;
+        for (int i = 0; i < list_out.size(); i++) {
+            neighbors.emplace_back(list_out[i].first, list_out[i].second);
+        }
+    }
+    return true;
+}
+
+bool AdjacencyList::get_two_hop_neighbors(uint64_t vertex_id) {
+    auto v_src = m_adjacency_list.find(vertex_id);
+    if(v_src == m_adjacency_list.end()) {
+        // Vertex not exist
+    }
+    else {
+        auto& list_out = v_src->second.first;
+        std::vector<std::pair<uint64_t, double>> neighbors;
+        for (int i = 0; i < list_out.size(); i++) {
+            neighbors.emplace_back(list_out[i].first, list_out[i].second);
+        }
+        for (auto e : neighbors) {
+            std::vector<std::pair<uint64_t, double>> neighbors2;
+            auto v_src2 = m_adjacency_list.find(e.first);
+            auto& list_out2 = v_src2->second.first;
+            for (int i = 0; i < list_out2.size(); i++) {
+                neighbors2.emplace_back(list_out2[i].first, list_out2[i].second);
+            }
+        }
+    }
+    return true;
 }
 
 bool AdjacencyList::delete_vertex0(uint64_t vertex_id){
@@ -755,6 +802,10 @@ void AdjacencyList::sssp(uint64_t source_vertex_id, const char* dump2file){
 
         handle.close();
     }
+}
+
+void AdjacencyList::bc(uint64_t source_vertex_id, const char* dump2file){
+    RAISE_EXCEPTION(Error, "BC is not implemented yet for the AdjacencyList");
 }
 
 /*****************************************************************************

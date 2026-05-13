@@ -56,6 +56,10 @@ struct GraphalyticsAlgorithms {
     struct {
         bool m_enabled = false;
     } wcc;
+    struct {
+        bool m_enabled = false;
+        uint64_t m_max_iterations = 5;
+    } bc; // betweenness centrality
 
     /**
      * Load the properties of each algorithms from the given files
@@ -70,6 +74,8 @@ std::ostream& operator<<(std::ostream& out, const GraphalyticsAlgorithms& props)
  * Execute one by one the algorithms of the Graphalytics suite, up to N times
  */
 class GraphalyticsSequential{
+    std::vector<uint64_t> candidate_vertices;
+
     std::shared_ptr<library::GraphalyticsInterface> m_interface; // the library to evaluate
     const uint64_t m_num_repetitions; // number of times to repeat the execution of each algorithm
     GraphalyticsAlgorithms m_properties; // the properties of the graphalytics algorithms
@@ -88,6 +94,7 @@ class GraphalyticsSequential{
     std::vector<int64_t> m_exec_pagerank;
     std::vector<int64_t> m_exec_sssp;
     std::vector<int64_t> m_exec_wcc;
+    std::vector<int64_t> m_exec_bc;
 
 private:
 

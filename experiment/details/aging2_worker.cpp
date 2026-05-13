@@ -21,6 +21,7 @@
 #include <cassert>
 #include <chrono>
 #include <iostream>
+#include <fstream>
 #include <mutex>
 #include <random>
 #include <thread>
@@ -38,6 +39,12 @@
 
 using namespace common;
 using namespace std;
+
+typedef struct _up_out {
+    int64_t source;
+    int64_t destination;
+    double weight;
+} Up_out;
 
 /*****************************************************************************
  *                                                                           *
@@ -158,6 +165,9 @@ void Aging2Worker::main_thread(){
     concurrency::set_thread_name("Worker #" + to_string(m_worker_id));
 
     m_library->on_thread_init(m_worker_id);
+    #if defined(HAVE_RG)
+        m_library->on_thread_init(m_worker_id + configuration().num_threads(THREADS_READ));
+    #endif
 
     bool terminate = false;
     Task task; // current task
@@ -199,6 +209,9 @@ void Aging2Worker::main_thread(){
     } while (!terminate);
 
     m_library->on_thread_destroy(m_worker_id);
+    #if defined(HAVE_RG)
+        m_library->on_thread_destroy(m_worker_id + configuration().num_threads(THREADS_READ));
+    #endif
 
     // not really necessary, only present for consistency ..
     unique_lock<mutex> lock(m_mutex);
@@ -227,6 +240,7 @@ void Aging2Worker::main_execute_updates(){
     // reports_per_ops only affects how often a report is saved in the db, not the report to the stdout
     const double reports_per_ops = m_master.parameters().m_num_reports_per_operations;
     int lastset_coeff = 0;
+    bool delete_start = false;
 
     for(uint64_t i = 0, end = m_updates.size(); i < end; i++){
         // if we're release the driver's memory, always fetch the first. Otherwise follow the index.
@@ -242,11 +256,23 @@ void Aging2Worker::main_execute_updates(){
 
             uint64_t num_ops_done = m_master.m_num_operations_performed.fetch_add( end - start );
 
+//            LOG("[thread: " << ::common::concurrency::get_thread_id() << ", worker_id: " << m_worker_id << "]" << start << " " << end << " " << num_ops_done);
+
             // report progress
             if(report_progress && static_cast<int>(100.0 * num_ops_done/num_total_ops) > m_master.m_last_progress_reported){
                 m_master.m_last_progress_reported = 100.0 * num_ops_done/num_total_ops;
                 if(!m_master.m_stop_experiment){
                     LOG("[thread: " << ::common::concurrency::get_thread_id() << ", worker_id: " << m_worker_id << "] Progress: " << static_cast<int>(100.0 * num_ops_done/num_total_ops) << "%");
+                    if (configuration().is_delete_all()) {
+                        // Record delete memory footprint
+                        auto mem_footprint = common::get_memory_footprint();
+                        // mem_footprint -= m_updates_mem_usage / (1024 * 1024); // in MB
+                        LOG("Memory consumption: " << mem_footprint << " MB");
+                        if (!delete_start && operations->data()[start].m_weight < 0) {
+                            LOG("[thread: " << ::common::concurrency::get_thread_id() << ", worker_id: " << m_worker_id << "] Delete started.");
+                            delete_start = true;
+                        }
+                    }
                 }
             }
 
@@ -285,6 +311,8 @@ void Aging2Worker::main_load_edges(uint64_t* edges, uint64_t num_edges){
 
     constexpr uint64_t last_max_sz = (1ull << 22); // 4M
     const uint64_t modulo = m_master.parameters().m_num_threads;
+
+//    std::cout << edges[0] << " , " << edges[num_edges - 1] << " " << num_edges << std::endl;
 
     uint64_t* __restrict sources = edges;
     uint64_t* __restrict destinations = sources + num_edges;
@@ -357,7 +385,11 @@ void Aging2Worker::graph_execute_batch_updates0(graph::WeightedEdge* __restrict 
         if(m_master.m_stop_experiment) break; // timeout, we're done
 
         if(updates[i].m_weight >= 0){ // insertion
+#if defined(HAVE_BVGT)
+            graph_update_edge<with_latency>(updates[i]);
+#else
             graph_insert_edge<with_latency>(updates[i]);
+#endif
         } else { // deletion
             graph_remove_edge<with_latency>(updates[i].edge());
         }
@@ -388,6 +420,31 @@ void Aging2Worker::graph_insert_edge(graph::WeightedEdge edge){
     }
     m_is_in_library_code = false;
 }
+
+template<bool with_latency>
+void Aging2Worker::graph_update_edge(graph::WeightedEdge edge){
+    if(!m_master.is_directed() && m_uniform(m_random) < 0.5) edge.swap_src_dst(); // noise
+    COUT_DEBUG("edge: " << edge);
+//    std::cout << "updating edge..." << std::endl;
+    m_is_in_library_code = true;
+    if(with_latency == false){
+        // the function returns true if the edge has been inserted. Repeat the loop if it cannot insert the edge as one of
+        // the vertices is still being inserted by another thread
+        while ( ! m_library->update_edge(edge) ) { /* nop */ };
+
+    } else { // measure the latency of the insertion
+        chrono::steady_clock::time_point t0, t1;
+        do {
+            t0 = chrono::steady_clock::now();
+        } while ( ! m_library->update_edge(edge) );
+        t1 = chrono::steady_clock::now();
+
+        m_latency_insertions[0] = chrono::duration_cast<chrono::nanoseconds>(t1 - t0).count();
+        m_latency_insertions++;
+    }
+    m_is_in_library_code = false;
+}
+
 
 template<bool with_latency>
 void Aging2Worker::graph_remove_edge(graph::Edge edge, bool force){

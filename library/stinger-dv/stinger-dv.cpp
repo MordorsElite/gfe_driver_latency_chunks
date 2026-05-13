@@ -144,6 +144,11 @@ bool StingerDV::remove_vertex(uint64_t vertex_id){
     return true; // lie
 }
 
+bool StingerDV::get_neighbors(uint64_t vertex_id) {
+    // Not implmented
+    return true; // lie
+}
+
 bool StingerDV::add_edge(graph::WeightedEdge e){
     COUT_DEBUG("edge: " << e);
 
@@ -157,6 +162,9 @@ bool StingerDV::add_edge(graph::WeightedEdge e){
     return rc >= 0;
 }
 
+bool StingerDV::update_edge(gfe::graph::WeightedEdge e){
+    return true;
+}
 
 bool StingerDV::add_edge_v2(gfe::graph::WeightedEdge e){
     add_vertex(e.source());
@@ -568,5 +576,9 @@ void StingerDV::save(const T& data, uint64_t sz, const char* dump2file){
     handle.close();
 }
 
+void StingerDV::bc(uint64_t max_iterations, const char* dump2file) {
+    // TODO
+    // Not implemented
+}
 
 } // namespace

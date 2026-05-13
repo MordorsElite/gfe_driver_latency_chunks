@@ -110,6 +110,12 @@ public:
     virtual bool remove_vertex(uint64_t vertex_id);
 
     /**
+     * Get neighbor edges of a vertex from the graph
+     * @return true if the neighbor edges has been retrieved, false otherwise (e.g. this vertex does not exist)
+     */
+    virtual bool get_neighbors(uint64_t vertex_id);
+
+    /**
      * Add the given edge in the graph
      * @return true if the edge has been inserted or updated, false in case of error
      */
@@ -120,6 +126,8 @@ public:
      * @return true if the edge has been inserted, false otherwise (e.g. this edge already exists)
      */
     virtual bool add_edge_v2(gfe::graph::WeightedEdge e);
+
+    virtual bool  update_edge(gfe::graph::WeightedEdge e);
 
     /**
      * Remove the given edge from the graph
@@ -169,6 +177,13 @@ public:
      * @param dump2file if not null, dump the result in the given path, following the format expected by the benchmark specification
      */
     virtual void sssp(uint64_t source_vertex_id, const char* dump2file = nullptr);
+
+    /**
+     * Betweenness Centrality. Compute the betweenness centrality score for each vertex in the graph, using at most max_iterations iterations.
+     * @param max_iterations max number of iterations to perform
+     * @param dump2file if not null, dump the result in the given path, following the format expected by the benchmark specification
+     */
+    virtual void bc(uint64_t max_iterations, const char* dump2file = nullptr);
 };
 
 }
