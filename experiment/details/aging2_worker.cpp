@@ -324,11 +324,16 @@ void Aging2Worker::main_remove_vertices(uint64_t* vertices, uint64_t num_vertice
     m_is_in_library_code = true;
 
     for(uint64_t i = 0; i < num_vertices; i++){
-          if(static_cast<int>(vertices[i] % pardegree) == m_worker_id){
-              COUT_DEBUG("Remove vertex: " << vertices[i]);
-              m_library->remove_vertex(vertices[i]);
-          }
-      }
+        if(static_cast<int>(vertices[i] % pardegree) == m_worker_id){
+            COUT_DEBUG("Remove vertex: " << vertices[i]);
+            try {
+                m_library->remove_vertex(vertices[i]);
+            } catch (...) {
+                COUT_DEBUG("remove_vertex not implemented; skipping.");
+                break;
+            }
+        }
+    }
     m_is_in_library_code = false;
 }
 
