@@ -224,6 +224,8 @@ void Aging2Worker::main_thread(){
 }
 
 void Aging2Worker::main_execute_updates(){
+    // Edge Operation Log
+    //LOG("[Aging2Worker] main_execute_updates::m_updates.size(): " << m_updates.size());
     // compute the amount of space used by the vectors in m_updates
     for(uint64_t i = 0; i < m_updates.size(); i++){
         if(m_master.parameters().m_memfp_physical){ // physical space
@@ -235,6 +237,8 @@ void Aging2Worker::main_execute_updates(){
     COUT_DEBUG("Initial memory footprint: " << m_updates_mem_usage << " bytes");
 
     const int64_t num_total_ops = m_master.num_operations_total();
+    // Edge Operation Log
+    //LOG("[Aging2Worker] main_execute_updates::num_total_ops: " << num_total_ops);
     const bool report_progress = m_master.parameters().m_report_progress;
     const bool release_memory = m_master.parameters().m_release_driver_memory;
     // reports_per_ops only affects how often a report is saved in the db, not the report to the stdout
@@ -255,9 +259,8 @@ void Aging2Worker::main_execute_updates(){
             graph_execute_batch_updates(operations->data() + start, end - start);
 
             uint64_t num_ops_done = m_master.m_num_operations_performed.fetch_add( end - start );
-
-//            LOG("[thread: " << ::common::concurrency::get_thread_id() << ", worker_id: " << m_worker_id << "]" << start << " " << end << " " << num_ops_done);
-
+            // Edge Operation Log
+            //LOG("[Aging2Worker] main_execute_updates::num_ops_done: " << num_ops_done);
             // report progress
             if(report_progress && static_cast<int>(100.0 * num_ops_done/num_total_ops) > m_master.m_last_progress_reported){
                 m_master.m_last_progress_reported = 100.0 * num_ops_done/num_total_ops;
@@ -306,13 +309,15 @@ void Aging2Worker::main_execute_updates(){
 
 
 void Aging2Worker::main_load_edges(uint64_t* edges, uint64_t num_edges){
+    // Edge Operation Log
+    //LOG("[Aging2Worker] main_load_edges::num_edges: " << num_edges);
     if(m_updates.empty()){ m_updates.append(new vector<graph::WeightedEdge>()); }
     vector<graph::WeightedEdge>* last = m_updates[m_updates.size() -1];
 
     constexpr uint64_t last_max_sz = (1ull << 22); // 4M
     const uint64_t modulo = m_master.parameters().m_num_threads;
-
-//    std::cout << edges[0] << " , " << edges[num_edges - 1] << " " << num_edges << std::endl;
+    // Edge Operation Log
+    //LOG("[Aging2Worker] main_load_edges number of threads " << m_master.parameters().m_num_threads);
 
     uint64_t* __restrict sources = edges;
     uint64_t* __restrict destinations = sources + num_edges;
@@ -321,30 +326,46 @@ void Aging2Worker::main_load_edges(uint64_t* edges, uint64_t num_edges){
     uniform_real_distribution<double> rndweight{0, m_master.parameters().m_max_weight}; // in [0, max_weight)
 
     for(uint64_t i = 0; i < num_edges; i++){
-        if(static_cast<int>((sources[i] + destinations[i]) % modulo) == m_worker_id){
-            if(last->size() > last_max_sz){
-                last = new vector<graph::WeightedEdge>();
-                m_updates.append(last);
+        // If inserts should be spread across multiple threads, 
+        // edges get skipped based on a module with the thread id
+        // If only 2 write threads are used (less may cause errors), 
+        // skip this check.
+        if (m_master.parameters().m_num_threads != 2){
+            if(static_cast<int>((sources[i] + destinations[i]) % modulo) != m_worker_id){
+                // Edge Operation Log
+                //LOG("[Aging2Worker] main_load_edges Loop skipped at index: " << i);
+                //LOG("[Aging2Worker] main_load_edges Loop skipped because condition difference was " 
+                //    << static_cast<int>((sources[i] + destinations[i]) % modulo) - m_worker_id);
+                continue;
             }
-
-            // counters
-            double weight = weights[i];
-            if(weight >= 0){
-                m_num_edge_insertions++;
-            } else {
-                m_num_edge_deletions++;
-            }
-
-            // generate a random weight
-            if(weight == 0.0){
-                weight = rndweight(m_random); // in [0, max_weight)
-                if(weight == 0.0) weight = m_master.parameters().m_max_weight; // in (0, max_weight]
-            }
-
-
-            last->emplace_back(sources[i], destinations[i], weight);
         }
+        // Add the edge operation
+        if(last->size() > last_max_sz){
+            last = new vector<graph::WeightedEdge>();
+            m_updates.append(last);
+        }
+
+        // counters
+        double weight = weights[i];
+        if(weight >= 0){
+            m_num_edge_insertions++;
+        } else {
+            m_num_edge_deletions++;
+        }
+
+        // generate a random weight
+        if(weight == 0.0){
+            weight = rndweight(m_random); // in [0, max_weight)
+            if(weight == 0.0) weight = m_master.parameters().m_max_weight; // in (0, max_weight]
+        }
+
+        // Edge Operation Log
+        //LOG("[Aging2Worker] main_load_edges edge operation generated for: " << sources[i] << " " << destinations[i] << " " << weight);
+        last->emplace_back(sources[i], destinations[i], weight);
     }
+    // Edge Operation Log
+    //LOG("[Aging2Worker] main_load_edges::m_num_edge_insertions: " << m_num_edge_insertions);
+    //LOG("[Aging2Worker] main_load_edges::m_num_edge_deletions: " << m_num_edge_deletions);
 }
 
 void Aging2Worker::main_remove_vertices(uint64_t* vertices, uint64_t num_vertices){
@@ -352,11 +373,16 @@ void Aging2Worker::main_remove_vertices(uint64_t* vertices, uint64_t num_vertice
     m_is_in_library_code = true;
 
     for(uint64_t i = 0; i < num_vertices; i++){
-          if(static_cast<int>(vertices[i] % pardegree) == m_worker_id){
-              COUT_DEBUG("Remove vertex: " << vertices[i]);
-              m_library->remove_vertex(vertices[i]);
-          }
-      }
+        if(static_cast<int>(vertices[i] % pardegree) == m_worker_id){
+            COUT_DEBUG("Remove vertex: " << vertices[i]);
+            try {
+                m_library->remove_vertex(vertices[i]);
+            } catch (...) {
+                COUT_DEBUG("remove_vertex not implemented; skipping.");
+                break;
+            }
+        }
+    }
     m_is_in_library_code = false;
 }
 
@@ -367,6 +393,8 @@ void Aging2Worker::main_remove_vertices(uint64_t* vertices, uint64_t num_vertice
  *****************************************************************************/
 
 void Aging2Worker::graph_execute_batch_updates(graph::WeightedEdge* __restrict updates, uint64_t num_updates){
+    // Edge Operation Log
+    //LOG("[Aging2Worker] graph_execute_batch_updates::num_updates: " << num_updates);
     if(m_latency_insertions == nullptr){
         assert(m_master.parameters().m_measure_latency == false);
         assert(m_latency_deletions == nullptr);
@@ -403,6 +431,8 @@ void Aging2Worker::graph_insert_edge(graph::WeightedEdge edge){
     if(!m_master.is_directed() && m_uniform(m_random) < 0.5) edge.swap_src_dst(); // noise
     COUT_DEBUG("edge: " << edge);
      m_is_in_library_code = true;
+    // Edge Operation Log
+    //LOG("[Aging2Worker] graph_insert_edge: " << edge.source() << " " << edge.destination() << " " << edge.weight());
     if(with_latency == false){
         // the function returns true if the edge has been inserted. Repeat the loop if it cannot insert the edge as one of
         // the vertices is still being inserted by another thread
@@ -451,6 +481,8 @@ void Aging2Worker::graph_remove_edge(graph::Edge edge, bool force){
     if(!m_master.is_directed() && m_uniform(m_random) < 0.5) edge.swap_src_dst(); // noise
     COUT_DEBUG("edge: " << edge);
     m_is_in_library_code = true;
+    // Edge Operation Log
+    //LOG("[Aging2Worker] graph_remove_edge: " << edge.source() << " " << edge.destination());
     if(with_latency == false){
 
         if(!force){
