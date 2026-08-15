@@ -7,6 +7,7 @@
 # IntelliJ IDEA / CLion project files
 *.idea
 *.iml
+*.vscode
 _Deparsed_XSubs.pm
 
 # Autoconf

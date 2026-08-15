@@ -126,6 +126,8 @@ namespace gfe::library {
  * @return true if the vertex has been inserted, false otherwise (that is, the vertex already exists)
  */
     bool SortledtonDriver::add_vertex(uint64_t vertex_id) {
+      // Edge Operation Log
+      //std::cout << "[Sortledton] add_vertex: " << static_cast<dst_t>(vertex_id) << std::endl;
       SnapshotTransaction tx = tm.getSnapshotTransaction(ds, true);
       bool inserted = true;
       try {
@@ -154,6 +156,8 @@ namespace gfe::library {
     bool SortledtonDriver::add_edge(gfe::graph::WeightedEdge e) {
       assert(!m_is_directed);
       edge_t internal_edge{static_cast<dst_t>(e.source()), static_cast<dst_t>(e.destination())};
+      // Edge Operation Log
+      //std::cout << "[Sortledton] add_edge: " << static_cast<dst_t>(e.source()) << " " << static_cast<dst_t>(e.destination()) << " " << e.weight() << std::endl;
 
       thread_local optional <SnapshotTransaction> tx_o = nullopt;
       if (tx_o.has_value()) {
@@ -188,6 +192,8 @@ namespace gfe::library {
 
     bool SortledtonDriver::add_edge_v2(gfe::graph::WeightedEdge e) {
       assert(!m_is_directed);
+      // Edge Operation Log
+      //std::cout << "[Sortledton] add_edge_v2: " << static_cast<dst_t>(e.source()) << " " << static_cast<dst_t>(e.destination()) << " " << e.weight() << std::endl;
 
       thread_local optional <SnapshotTransaction> tx_o = nullopt;
       edge_t internal_edge{static_cast<dst_t>(e.source()), static_cast<dst_t>(e.destination())};
@@ -256,6 +262,9 @@ namespace gfe::library {
 
     bool SortledtonDriver::remove_edge(gfe::graph::Edge e) {
       assert(!m_is_directed);
+
+      // Edge Operation Log
+      //std::cout << "[Sortledton] remove_edge: " << static_cast<dst_t>(e.source()) << " " << static_cast<dst_t>(e.destination()) << std::endl;
 
       thread_local optional <SnapshotTransaction> tx_o = nullopt;
       if (tx_o.has_value()) {

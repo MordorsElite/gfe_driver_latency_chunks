@@ -159,6 +159,9 @@ uint64_t VertexLoader::load(uint64_t* array, uint64_t array_sz){
     uint64_t num_elements_loaded = 0;
     bool depleted = false;
 
+    // Edge Operation Log
+    //LOG("[Graphlog] VertexLoader::load");
+
     do {
         // read the content from the input file
         if(zstream->avail_in == 0){
@@ -200,6 +203,9 @@ uint64_t VertexLoader::load(uint64_t* array, uint64_t array_sz){
         free(m_zstream); m_zstream = nullptr;
     }
 
+    // Edge Operation Log
+    //LOG("[Graphlog] num_elements_loaded: " << num_elements_loaded);
+
     return num_elements_loaded;
 }
 
@@ -229,6 +235,9 @@ bool VertexReader::read_vertex(uint64_t& out_vertex){
     }
 
     out_vertex = m_buffer[m_position];
+
+    // Edge Operation Log
+    //LOG("[Graphlog] VertexReader::read_vertex out_vertex: " << out_vertex);
     m_position++;
     return true;
 }
@@ -252,6 +261,9 @@ EdgeLoader::~EdgeLoader(){
 
 uint64_t EdgeLoader::load(uint64_t* array, uint64_t num_edges){
     if(!m_handle.good()) return 0;
+
+    // Edge Operation Log
+    //LOG("[Graphlog] EdgeLoader::load");
 
     std::streampos handle_pos_start = m_handle.tellg();
     uint64_t num_edges_loaded = 0;
@@ -310,6 +322,8 @@ uint64_t EdgeLoader::load(uint64_t* array, uint64_t num_edges){
     } while (!done);
 
     inflateEnd(&z);
+    // Edge Operation Log
+    //LOG("[Graphlog] num_edges_loaded: " << num_edges_loaded);
     return num_edges_loaded;
 }
 
@@ -347,6 +361,9 @@ bool EdgeBlockReader::read_edge(graph::WeightedEdge& edge){
         edge.m_destination = destinations[m_position];
         edge.m_weight = weights[m_position];
 
+        // Edge Operation Log
+        //LOG("[Graphlog] Edge found: " << edge.m_source << " " << edge.m_destination << " " << edge.m_weight);
+
         m_position++;
         return true;
     }
@@ -375,6 +392,8 @@ EdgeBlockLoader::~EdgeBlockLoader(){
 }
 
 EdgeBlockReader EdgeBlockLoader::load(){
+    // Edge Operation Log
+    //LOG("[Graphlog] EdgeBlockLoader::load");
     uint64_t num_edges = m_loader.load(m_ptr_buffer.get(), m_max_num_edges);
     return EdgeBlockReader{m_ptr_buffer, num_edges};
 }
@@ -404,6 +423,8 @@ EdgeReader::~EdgeReader(){
 }
 
 bool EdgeReader::read(graph::WeightedEdge& edge){
+    // Edge Operation Log
+    //LOG("[Graphlog] EdgeReader::read");
     return read_edge(edge);
 }
 

@@ -127,6 +127,8 @@ void Aging2Master::load_edges(){
 
     reader::graphlog::EdgeLoader loader(handle);
     uint64_t num_edges = loader.load(array1, array_sz / 3);
+    // Edge Operation Log
+    //LOG("[Aging2Master] load_edges::num_edges (found in edge loader): " << num_edges);
     while( num_edges > 0 ){
         // partition the batch among the workers
         for(auto w: m_workers) w->load_edges(array1, num_edges);
@@ -134,6 +136,8 @@ void Aging2Master::load_edges(){
 
         // load the next batch in the meanwhile
         num_edges = loader.load(array2, array_sz /3);
+        // Edge Operation Log
+        //LOG("[Aging2Master] load_edges::num_edges (found in edge loader): " << num_edges);
 
         // wait for the workers to complete
         for(auto w: m_workers) w->wait();
