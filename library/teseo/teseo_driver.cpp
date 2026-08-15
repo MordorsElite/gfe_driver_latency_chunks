@@ -262,7 +262,7 @@ static vector<pair<uint64_t, T>> translate(OpenMP& openmp, T* values, uint64_t N
     return external_ids;
 }
 
-template <typename T, bool negative_scores = true>
+template <typename T, bool negative_scores>
 void TeseoDriver::save_results(std::vector<std::pair<uint64_t, T>>& result, const char* dump2file) {
     if(dump2file == nullptr) return; // nop
 
@@ -284,6 +284,19 @@ void TeseoDriver::save_results(std::vector<std::pair<uint64_t, T>>& result, cons
     }
     handle.close();
 }
+
+// Explicit Instantiation for the different combinations:
+template void TeseoDriver::save_results<long, false>(
+    std::vector<std::pair<uint64_t, long>>&, 
+    const char*);
+
+template void TeseoDriver::save_results<double, true>(
+    std::vector<std::pair<uint64_t, double>>&, 
+    const char*);
+
+template void TeseoDriver::save_results<uint64_t, true>(
+    std::vector<std::pair<uint64_t, uint64_t>>&, 
+    const char*);
 
 /*****************************************************************************
  *                                                                           *
