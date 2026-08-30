@@ -112,6 +112,7 @@ void Configuration::initialise(int argc, char* argv[]){
         ("G, graph", "The path to the graph to load", value<string>())
         ("h, help", "Show this help menu")
         ("latency", "Measure the latency of inserts/updates, report the average, median, std. dev. and 90/95/97/99 percentiles")
+        ("latency_chunks_size", "Chunk size to use when saving latency chunks", value<uint64_t>()->default_value(to_string(latency_chunks_size())))
         ("l, library", libraries_help_screen(), value<string>())
         ("load", "Load the graph into the library in one go")
         ("log", "Repeat the log of updates specified in the given file", value<string>())
@@ -198,6 +199,8 @@ void Configuration::initialise(int argc, char* argv[]){
         }
 
         set_num_repetitions( result["repetitions"].as<uint64_t>() );
+
+        set_latency_chunks_size( result["latency_chunks_size"].as<uint64_t>());
 
         set_timeout_graphalytics( result["timeout"].as<uint64_t>() );
 
@@ -373,6 +376,10 @@ void Configuration::set_ef_edges(double value){
 
 void Configuration::set_num_repetitions(uint64_t value) {
     m_num_repetitions = value; // accept 0 as value
+}
+
+void Configuration::set_latency_chunks_size(uint64_t value) {
+    m_latency_chunks_size = value; 
 }
 
 void Configuration::set_num_threads_omp(int value){
@@ -575,6 +582,7 @@ void Configuration::save_parameters() {
     params.push_back(P{"ef_edges", to_string(get_ef_edges())});
     params.push_back(P{"ef_vertices", to_string(get_ef_vertices())});
     if(!get_path_graph().empty()){ params.push_back(P{"graph", get_path_graph()}); }
+    params.push_back(P{"latency_chunks_size", to_string(latency_chunks_size())});
     params.push_back(P{"measure_latency", to_string(measure_latency())});
     params.push_back(P{"num_repetitions", to_string(num_repetitions())});
     params.push_back(P{"num_threads_omp", to_string(num_threads_omp())});

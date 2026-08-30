@@ -76,6 +76,7 @@ class Configuration {
     double m_ef_vertices = 1; // expansion factor for the vertices in the graph
     double m_ef_edges = 1;  // expansion factor for the edges in the graph
     bool m_graph_directed = true; // whether the graph is undirected or directed
+    uint64_t m_latency_chunks_size { 100 }; // chunk size of latency chunking
     std::string m_library_name; // the library to test
     bool m_load = false; // whether to load the graph in one go
     double m_max_weight { 1.0 }; // the maximum weight that can be assigned when reading non weighted graphs
@@ -107,6 +108,7 @@ class Configuration {
     void set_coeff_aging(double value); // Set the coefficient for `aging', i.e. how many updates (insertions/deletions) to perform w.r.t. to the size of the loaded graph
     void set_ef_vertices(double value);
     void set_ef_edges(double value);
+    void set_latency_chunks_size(uint64_t value); // Set the chunk size for latency chunking
     void set_load(bool value);
     void set_num_repetitions(uint64_t value); // Set how many times to repeat the Graphalytics suite of algorithms
     void set_num_threads_omp(int value); // The number of threads created by an OpenMP master
@@ -170,6 +172,9 @@ public:
 
     // Number of recordings per operations, in the Aging experiment
     uint64_t get_num_recordings_per_ops() const;
+
+    // Set size of latency chunks to save
+    uint64_t latency_chunks_size() const { return m_latency_chunks_size; }
 
     // Measure the latency of update operations ?
     bool measure_latency() const { return m_measure_latency; }

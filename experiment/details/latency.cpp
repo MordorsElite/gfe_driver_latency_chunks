@@ -44,6 +44,8 @@ LatencyStatistics LatencyStatistics::compute_statistics(
         uint64_t chunk_size){
     LatencyStatistics instance;
     if(arr_latencies_sz == 0) return instance;
+
+    chunk_size = configuration().latency_chunks_size();
     
     std::cout << "Latency Statistics::compute_statistics : General\n";
 
