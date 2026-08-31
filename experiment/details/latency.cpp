@@ -182,7 +182,7 @@ void LatencyStatistics::save(const std::string& name){
 
     // Create Table (extended)
     sqlite3_exec(conn,
-        "CREATE TABLE IF NOT EXISTS latencies_chunks ("
+        "CREATE TABLE IF NOT EXISTS latency_chunks ("
         "type TEXT, "
         "chunk_index INTEGER, "
         "chunk_mean REAL, "
@@ -197,7 +197,7 @@ void LatencyStatistics::save(const std::string& name){
 
     sqlite3_stmt* stmt = nullptr;
     const char* sql =
-        "INSERT INTO latencies_chunks "
+        "INSERT INTO latency_chunks "
         "(type, chunk_index, chunk_mean, chunk_median, chunk_min, chunk_max, chunk_p90, chunk_p95, chunk_p99) "
         "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);";
 
